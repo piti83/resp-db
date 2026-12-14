@@ -1,0 +1,27 @@
+# Interface target carrying warnings and sanitizer flags. Every module links it.
+add_library(project_options INTERFACE)
+
+target_compile_options(project_options INTERFACE -Wall -Wextra -Wpedantic -Wshadow -Wconversion)
+if(WARNINGS_AS_ERRORS)
+    target_compile_options(project_options INTERFACE -Werror)
+endif()
+
+set(_sanitizers "")
+if(USE_ASAN)
+    list(APPEND _sanitizers address)
+endif()
+if(USE_UBSAN)
+    list(APPEND _sanitizers undefined)
+endif()
+if(USE_TSAN)
+    if(USE_ASAN)
+        message(FATAL_ERROR "USE_TSAN cannot be combined with USE_ASAN")
+    endif()
+    list(APPEND _sanitizers thread)
+endif()
+
+if(_sanitizers)
+    list(JOIN _sanitizers "," _sanitizers_csv)
+    target_compile_options(project_options INTERFACE -fsanitize=${_sanitizers_csv} -fno-omit-frame-pointer)
+    target_link_options(project_options INTERFACE -fsanitize=${_sanitizers_csv})
+endif()
