@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.25)
-project(PROJECT_TEMPLATE LANGUAGES CXX)
+project(resp-db LANGUAGES CXX)
 
 list(APPEND CMAKE_MODULE_PATH "${CMAKE_CURRENT_SOURCE_DIR}/cmake")
 
@@ -17,20 +17,18 @@ option(BUILD_TESTING "Build the testing tree" ON)
 
 find_program(CCACHE_PROGRAM ccache)
 if(CCACHE_PROGRAM)
-    set(CMAKE_CXX_COMPILER_LAUNCHER "${CCACHE_PROGRAM}")
+  set(CMAKE_CXX_COMPILER_LAUNCHER "${CCACHE_PROGRAM}")
 endif()
 
 include(ProjectOptions)
-include(ModuleHelpers)
+include(Dependencies)
 include(DevTools)
-
-set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
 
 add_subdirectory(src)
 
 if(BUILD_TESTING)
-    enable_testing()
-    add_subdirectory(tests)
+  enable_testing()
+  add_subdirectory(tests)
 endif()
 
 add_dev_targets()

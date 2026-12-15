@@ -10,12 +10,14 @@
     ./dev.py format | format-check | tidy | cppcheck
     ./dev.py ci                     build, test, format-check, tidy
     ./dev.py shell                  interactive shell in the container
+    ./dev.py lsp                    compile_commands.json in the project root for clangd
     ./dev.py clean
 """
 
 import argparse
 import json
 import os
+import re
 import shlex
 import shutil
 import subprocess
@@ -23,6 +25,7 @@ import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent
+CONTAINER_ROOT = "/workdir"
 IMAGE = os.environ.get("DEV_IMAGE", "cpp-project-template:dev")
 DEFAULT_PRESET = "gcc-debug"
 
@@ -33,9 +36,9 @@ class Runner:
         self.dry_run = dry_run
 
     def _docker_prefix(self, interactive: bool) -> list[str]:
-        cmd = ["docker", "run", "--rm", "-v", f"{ROOT}:/workdir", "-w", "/workdir"]
+        cmd = ["docker", "run", "--rm", "-v", f"{ROOT}:{CONTAINER_ROOT}", "-w", CONTAINER_ROOT]
         cmd += ["--user", f"{os.getuid()}:{os.getgid()}", "-e", "HOME=/tmp"]
-        cmd += ["-e", "CCACHE_DIR=/workdir/.cache/ccache"]
+        cmd += ["-e", f"CCACHE_DIR={CONTAINER_ROOT}/.cache/ccache"]
         if interactive and sys.stdin.isatty() and sys.stdout.isatty():
             cmd.append("-it")
         return cmd + [IMAGE]
@@ -91,6 +94,28 @@ def configure(r: Runner, args) -> None:
     r.run(cmd)
 
 
+def lsp(r: Runner, args) -> None:
+    """Configure, then copy compile_commands.json to the project root, where clangd finds it.
+
+    A database generated in Docker holds container paths; they are rewritten to host paths.
+    """
+    configure(r, args)
+    src = ROOT / build_dir(args) / "compile_commands.json"
+    dst = ROOT / "compile_commands.json"
+    print(f"+ write {dst.relative_to(ROOT)} from {src.relative_to(ROOT)}", flush=True)
+    if r.dry_run:
+        return
+    text = src.read_text()
+    if not r.local:
+        container_path = re.compile(re.escape(CONTAINER_ROOT) + r"(?=[/\\\s\"]|$)")
+        host_root = json.dumps(str(ROOT))[1:-1]
+        text = container_path.sub(lambda _: host_root, text)
+        json.loads(text)
+    tmp = dst.with_suffix(".json.tmp")
+    tmp.write_text(text)
+    tmp.replace(dst)
+
+
 def build(r: Runner, args, target: str | None = None) -> None:
     configure(r, args)
     cmd = ["cmake", "--build", build_dir(args)]
@@ -128,6 +153,7 @@ def main() -> None:
         ("cppcheck", "cppcheck"),
         ("ci", "build, test, format-check, tidy"),
         ("shell", "interactive shell in the container"),
+        ("lsp", "configure and write compile_commands.json to the project root for clangd"),
         ("clean", "remove the build dir (or all of build/ with --all)"),
     ]:
         p = sub.add_parser(name, parents=[common], help=help_text)
@@ -161,6 +187,8 @@ def main() -> None:
         test(r, args)
         for target in ("format-check", "tidy"):
             build(r, args, target)
+    elif cmd == "lsp":
+        lsp(r, args)
     elif cmd == "shell":
         r.run(["bash"], interactive=True)
     elif cmd == "clean":
